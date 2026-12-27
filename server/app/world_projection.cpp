@@ -998,6 +998,7 @@ std::vector<Bytes> world_baseline_records(LogicalSession& state, PhaseDurations&
     }
     state.last_split_handles = std::move(split_handles);
     state.follow_pending = false;
+    state.camera_glide = false;
     state.world_baseline = true;
   }
   return records;
@@ -1022,7 +1023,8 @@ std::vector<Bytes> world_delta_records(LogicalSession& state, PhaseDurations& ph
       player != nullptr && player->body.valid() ? world->bodies().find(player->body) : nullptr;
   const auto player_position =
       player_body != nullptr ? player_body->position : world->spawn_point();
-  const auto entities = world_interest_entities(state, player_position, phases, views);
+  const auto interest_center = world_interest_center(state, player_position);
+  const auto entities = world_interest_entities(state, interest_center, phases, views);
   records.reserve(entities.size() + 4);
   // Allocate handles for the entire view before emitting references between
   // entities. The interest query supplies unique entities in identity order.
@@ -1286,8 +1288,20 @@ std::vector<Bytes> world_delta_records(LogicalSession& state, PhaseDurations& ph
     append_petal_slots(state, records);
     append_npc_interaction(state, records, false);
     if (const auto* body = player_body) {
-      const auto next_x = static_cast<float>(body->position.x);
-      const auto next_y = static_cast<float>(body->position.y);
+      float next_x = static_cast<float>(body->position.x);
+      float next_y = static_cast<float>(body->position.y);
+      if (state.camera_glide) {
+        const float dx = next_x - state.entity_x;
+        const float dy = next_y - state.entity_y;
+        const float dist = std::hypot(dx, dy);
+        if (dist <= 2.0f || dist > 4000.0f) {
+          state.camera_glide = false;
+        } else {
+          constexpr float alpha = 0.45f;
+          next_x = state.entity_x + dx * alpha;
+          next_y = state.entity_y + dy * alpha;
+        }
+      }
       const bool x_changed = state.entity_x != next_x;
       const bool y_changed = state.entity_y != next_y;
       if (x_changed || y_changed) {

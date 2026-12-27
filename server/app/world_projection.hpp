@@ -17,6 +17,14 @@ inline core::Vec2 world_interest_extents(const LogicalSession& state) {
          core::Vec2{128, 128};
 }
 
+inline core::Vec2 world_interest_center(const LogicalSession& state, core::Vec2 player_position) {
+  if (state.camera_glide && state.world_baseline && !state.spawn_pending) {
+    return {(player_position.x + static_cast<double>(state.entity_x)) * 0.5,
+            (player_position.y + static_cast<double>(state.entity_y)) * 0.5};
+  }
+  return player_position;
+}
+
 // Event pointers borrow the same immutable publication as PublishViews.
 struct PublishEvents {
   using List = std::vector<const world::WorldEvent*>;

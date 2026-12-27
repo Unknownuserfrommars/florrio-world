@@ -545,6 +545,7 @@ void Session::handle_input(const wire::ClientRequest& request) {
   const auto zoom = fields.f32();
   const sim::PlayerInput input{
       request.sequence, static_cast<std::uint8_t>(buttons), angle, distance, field3, zoom};
+  state_->last_input = input;
   const auto control = state_->active_connection(connection_);
   if (auto* world = state_->world; world != nullptr && state_->life.valid() &&
                                    !state_->transfer_pending &&
@@ -835,12 +836,16 @@ void Session::begin_split(std::uint8_t splitter_rarity) {
   const auto base_conn = core::ConnectionId(
       state_->control_connection != 0 ? state_->control_connection : connection_);
   const auto splitter_type = world::client_petal(world::Petal::splitter);
+  const auto base_slots = sessions_.guests_.equipment_slots(state_->identity);
+  const auto base_splitter = find_primary_splitter(state_->equipment, base_slots);
+  const std::uint32_t splitter_slot =
+      (base_splitter && base_splitter->first < wire::Equipment{}.size()) ? base_splitter->first : 0;
   state_->split_parts.clear();
   state_->split_parts.resize(count);
   state_->split_parts[0] = {state_->account, base_conn, state_->life, state_->body,
                             state_->equipment, base_talents, state_->selected_loadout};
   wire::Equipment sibling_equipment{};
-  sibling_equipment[0] = {splitter_type, splitter_rarity};
+  sibling_equipment[splitter_slot] = {splitter_type, splitter_rarity};
   for (std::size_t idx = 1; idx < count; ++idx) {
     state_->split_parts[idx] = {
         world::split_part_account(state_->account, static_cast<std::uint8_t>(idx)),
@@ -913,7 +918,18 @@ void Session::cycle_split_part() {
     state_->wire_handles[next.body] = state_->entity_handle;
   }
   state_->follow_pending = true;
-  state_->pending_input.reset();
+  state_->camera_glide = true;
+  if (state_->last_input && state_->life.valid() && state_->world) {
+    auto carried = *state_->last_input;
+    const auto trigger_seq = state_->request_ack + 1;
+    carried.sequence = std::max(carried.sequence, trigger_seq);
+    if (const auto* rec = state_->world->players().find_life(state_->life)) {
+      carried.sequence = std::max(carried.sequence, rec->lastInputSequence + 1);
+    }
+    state_->pending_input = carried;
+  } else {
+    state_->pending_input.reset();
+  }
   clear_petal_slots(*state_, state_->pending_deletions);
   state_->last_npc_interaction.clear();
   state_->last_equipment.erase(state_->body);
@@ -948,7 +964,18 @@ void Session::unsplit_session(bool preserve_active_position) {
     }
   }
   state_->follow_pending = true;
-  state_->pending_input.reset();
+  state_->camera_glide = true;
+  if (state_->last_input && state_->life.valid() && state_->world) {
+    auto carried = *state_->last_input;
+    const auto trigger_seq = state_->request_ack + 1;
+    carried.sequence = std::max(carried.sequence, trigger_seq);
+    if (const auto* rec = state_->world->players().find_life(state_->life)) {
+      carried.sequence = std::max(carried.sequence, rec->lastInputSequence + 1);
+    }
+    state_->pending_input = carried;
+  } else {
+    state_->pending_input.reset();
+  }
   clear_petal_slots(*state_, state_->pending_deletions);
   state_->last_npc_interaction.clear();
   state_->last_equipment.erase(state_->body);
@@ -1236,8 +1263,14 @@ bool Session::handle_split_equipment(const wire::ClientRequest& request,
         state_->follow_pending = true;
       }
     } else if (target_count > state_->split_parts.size()) {
+      const auto p0_slots_upg = split_slots_for(*state_, 0);
+      const auto p0_sp_upg = find_primary_splitter(state_->split_parts[0].equipment, p0_slots_upg);
+      const std::uint32_t upg_slot =
+          (p0_sp_upg && p0_sp_upg->first < wire::Equipment{}.size())
+              ? p0_sp_upg->first
+              : (next_splitter->first < wire::Equipment{}.size() ? next_splitter->first : 0);
       wire::Equipment sibling_equipment{};
-      sibling_equipment[0] = {splitter_type, next_rarity};
+      sibling_equipment[upg_slot] = {splitter_type, next_rarity};
       for (std::size_t idx = state_->split_parts.size(); idx < target_count; ++idx) {
         state_->split_parts.push_back({
             world::split_part_account(state_->account, static_cast<std::uint8_t>(idx)),

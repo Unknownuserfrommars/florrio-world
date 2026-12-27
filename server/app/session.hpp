@@ -155,6 +155,8 @@ struct LogicalSession {
   std::vector<SplitPartState> split_parts;
   std::size_t active_split_part{};
   std::vector<std::uint32_t> last_split_handles;
+  bool camera_glide{};
+  std::optional<sim::PlayerInput> last_input;
   std::uint32_t base_player_handle{limits::first_player_entity_handle};
   [[nodiscard]] bool is_split() const { return split_parts.size() >= 2; }
   [[nodiscard]] core::AccountId active_account() const {

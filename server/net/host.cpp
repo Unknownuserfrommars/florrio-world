@@ -318,9 +318,9 @@ struct Host {
           std::rethrow_exception(batch[i].error);
         }
         connection->deliver(std::move(batch[i].result));
-      } catch (const std::exception&) {
+      } catch (const std::exception& error) {
         ++projection_failures;
-        connection->deliver({{}, true, "World projection failed"});
+        connection->deliver({{}, true, std::string("World projection failed: ") + error.what()});
       }
     }
     const auto publish_end = std::chrono::steady_clock::now();

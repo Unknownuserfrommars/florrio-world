@@ -5818,19 +5818,27 @@ void soul_splitter_mechanics(const std::filesystem::path& database) {
     require(marked_owner, "Dark Marking a secondary split part must emit MarkRequest for base account");
   }
 
-  // 8. Fresh run with Eternal Soul Splitter -> 3 split parts, cycle 0->1->2->0, and clean unsplit.
+  // 8. Fresh run with Eternal Soul Splitter in non-zero slot 3 -> 3 split parts with matching
+  //    default Splitter slot, smooth camera glide + held movement carryover, cycle 0->1->2->0,
+  //    and clean unsplit (verified under both live and --frozen publication).
   player_a.send(requests({{seq_a++, client_command::leave_run, {}}}));
   step_both();
   step_both();
   player_a.send(requests({
+      {seq_a++, client_command::unequip_to_inventory,
+       wire::Writer{}.u8(0).varuint(splitter_type).u8(7).bytes},
       {seq_a++, client_command::equip_from_inventory,
-       wire::Writer{}.u8(0).varuint(splitter_type).u8(8).bytes},
+       wire::Writer{}.u8(3).varuint(splitter_type).u8(8).bytes},
       {seq_a++, client_command::ready, {1}},
   }));
   step_both();
   step_both();
   const auto parts_3 = world.split_parts(acc_a);
   require(parts_3.size() == 3, "Eternal Soul Splitter must split into 3 parts");
+  require(world.loadout(parts_3[1]) && (*world.loadout(parts_3[1]))[3].kind == w::Petal::splitter &&
+              (*world.loadout(parts_3[1]))[0].kind == w::Petal::none &&
+              world.loadout(parts_3[2]) && (*world.loadout(parts_3[2]))[3].kind == w::Petal::splitter,
+          "Sibling split parts must place Soul Splitter in the same slot as the main flower");
   const auto& view_3 = player_a.entities.at(32770);
   require(view_3.split_entities.size() == 2 && view_3.follow != 0 &&
               view_3.split_entities[0] != view_3.follow &&
@@ -5844,20 +5852,29 @@ void soul_splitter_mechanics(const std::filesystem::path& database) {
               player_a.entities.at(h1).flower_skin == 12 &&
               player_a.entities.at(h2).flower_skin == 13,
           "Eternal Soul Splitter must set native field 7 skins 11, 12, and 13 for its three fractured thirds");
-  player_a.send(requests({{seq_a++, client_command::assign_secondary,
-                           wire::Writer{}.u8(0).varuint(splitter_type).u8(8).bytes}}));
+  // Hold movement right on Part 0, then switch to Part 1 -> Part 1 must inherit held motion cleanly.
+  const auto part1_before_switch =
+      world.bodies().find(world.players().find_account(parts_3[1])->body)->position;
+  player_a.send(requests({{seq_a++, client_command::input, input(0.0f, 100.0f, 0)}}));
   step_both();
+  player_a.send(requests({{seq_a++, client_command::assign_secondary,
+                           wire::Writer{}.u8(3).varuint(splitter_type).u8(8).bytes}}));
+  for (int i = 0; i < 4; ++i) step_both();
+  const auto part1_after_switch =
+      world.bodies().find(world.players().find_account(parts_3[1])->body)->position;
+  require(part1_after_switch.x > part1_before_switch.x + 10.0,
+          "Switching split parts while holding movement must continue moving the newly controlled body");
   require(player_a.entities.at(32770).follow == h1 &&
               player_a.entities.at(32770).split_entities == std::vector<std::uint32_t>({h0, h2}),
           "First click on Eternal Splitter must select part 1 and list parts 0 and 2 in field 48");
   player_a.send(requests({{seq_a++, client_command::assign_secondary,
-                           wire::Writer{}.u8(0).varuint(splitter_type).u8(8).bytes}}));
+                           wire::Writer{}.u8(3).varuint(splitter_type).u8(8).bytes}}));
   step_both();
   require(player_a.entities.at(32770).follow == h2 &&
               player_a.entities.at(32770).split_entities == std::vector<std::uint32_t>({h0, h1}),
           "Second click on Eternal Splitter must select part 2 and list parts 0 and 1 in field 48");
   player_a.send(requests({{seq_a++, client_command::assign_secondary,
-                           wire::Writer{}.u8(0).varuint(splitter_type).u8(8).bytes}}));
+                           wire::Writer{}.u8(3).varuint(splitter_type).u8(8).bytes}}));
   step_both();
   require(player_a.entities.at(32770).follow == h0 &&
               player_a.entities.at(32770).split_entities == std::vector<std::uint32_t>({h1, h2}),
@@ -5865,7 +5882,7 @@ void soul_splitter_mechanics(const std::filesystem::path& database) {
 
   // Unequip Splitter -> merges cleanly back to 1 flower, resets skin to 0, and clears field 48.
   player_a.send(requests({{seq_a++, client_command::unequip_to_inventory,
-                           wire::Writer{}.u8(0).varuint(splitter_type).u8(8).bytes}}));
+                           wire::Writer{}.u8(3).varuint(splitter_type).u8(8).bytes}}));
   step_both();
   step_both();
   require(world.split_parts(acc_a).empty() &&

@@ -42,7 +42,8 @@ struct WorldCapture {
       const auto& state = *observers[i];
       const auto* player = instance.players().find_life(state.life);
       const auto* body = player ? instance.bodies().find(player->body) : nullptr;
-      const auto center = body ? body->position : instance.spawn_point();
+      const auto player_position = body ? body->position : instance.spawn_point();
+      const auto center = world_interest_center(state, player_position);
       const auto extents = world_interest_extents(state);
       auto ids = instance.interest_ids(center, extents, state.account);
       for (const auto id : ids) add(id, true);

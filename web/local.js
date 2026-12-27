@@ -1916,7 +1916,7 @@
           left, top, right, bottom, width, height,
           cx: (left + right) / 2, cy: (top + bottom) / 2,
           radius: radius * scaleY, lineWidth: lw,
-          fillStyle: fill, strokeStyle: stroke, time: now,
+          fillStyle: fill, strokeStyle: stroke, stroked: false, time: now,
         };
         recentSmallSquares.push(sq);
         if (recentSmallSquares.length > 128) recentSmallSquares.shift();
@@ -2012,6 +2012,7 @@
           lineWidth: lw,
           fillStyle: matchedFill?.fillStyle || '',
           strokeStyle: stroke,
+          stroked: true,
           time: now,
         };
         recentSmallSquares.push(sq);
@@ -2057,11 +2058,14 @@
         if (now - sq.time > 60) break;
         if (sq.right <= equipBox.left + 6 * u && sq.left >= equipBox.left - 80 * u &&
             Math.abs(sq.cy - equipBox.cy) <= rowStep * 0.5) {
-          nativeCb = sq;
-          break;
+          if (sq.stroked && (!nativeCb || !nativeCb.stroked || sq.width > nativeCb.width)) {
+            nativeCb = sq;
+          } else if (!nativeCb || (!nativeCb.stroked && sq.width > nativeCb.width)) {
+            nativeCb = sq;
+          }
         }
       }
-      const cbOuter = nativeCb ? Math.max(16 * u, Math.min(34 * u, nativeCb.width + (nativeCb.lineWidth || 3 * u))) : 23 * u;
+      const cbOuter = nativeCb ? Math.max(16 * u, Math.min(48 * u, nativeCb.width + (nativeCb.lineWidth || 3 * u))) : 23 * u;
       const cbCx = nativeCb ? nativeCb.cx : equipBox.left - cbOuter * 0.88;
 
       let panel = null;

@@ -950,11 +950,24 @@ LogicalSession::PendingProjection Sessions::project_guild_tags(
     // once per observer. Membership writes invalidate this publish-tick cache.
     auto tag_entry = cache.tags.find(owner);
     if (tag_entry == cache.tags.end()) {
-      const auto identity = known_accounts_.find(owner);
-      if (identity == known_accounts_.end()) continue;
-      const auto profile = profiles.find(identity->second);
+      std::string identity_key;
+      if (const auto identity = known_accounts_.find(owner); identity != known_accounts_.end()) {
+        identity_key = identity->second;
+      } else {
+        // Synthetic Soul Splitter sibling flowers use split_part_account(base, 1..2).
+        // Resolve them back to their owning session so every split part carries [TAG].
+        for (const auto& [session_key, other] : sessions_) {
+          (void)session_key;
+          if (other && other->is_split() && other->owns_account(owner)) {
+            identity_key = other->identity;
+            break;
+          }
+        }
+      }
+      if (identity_key.empty()) continue;
+      const auto profile = profiles.find(identity_key);
       std::string tag;
-      if (profile == profiles.end()) tag = guests_.guild_tag(identity->second);
+      if (profile == profiles.end()) tag = guests_.guild_tag(identity_key);
       else tag = profile->second.guild_tag();
       tag_entry = cache.tags.emplace(owner, std::move(tag)).first;
     }

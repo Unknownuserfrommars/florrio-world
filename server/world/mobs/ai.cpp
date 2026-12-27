@@ -197,7 +197,9 @@ void WorldInstance::update_mobs(double dt, const TickTasks& tasks) {
                            (mob.mob == Mob::worm && (brain.surface_at > 0 || !brain.underground)) ||
                            (mob.mob == Mob::sandstorm && mob.rarity >= Rarity::super &&
                             !mob.owner.valid()) ||
-                           mob.mob == Mob::digger ||
+                           // Idle Diggers still use LOD; once Corruption makes one hostile,
+                           // its active chase follows the full-rate combat path.
+                           (mob.mob == Mob::digger && mob.corrupted_digger) ||
                            mob.status.undead(elapsed_) || mob.mob == Mob::beetle_pharaoh;
     if (!full_rate && !due(*body)) {
       brain.lod_pending_dt += dt;
