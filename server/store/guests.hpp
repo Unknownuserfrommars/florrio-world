@@ -394,6 +394,7 @@ struct NameResult {
 struct GuildMember {
   std::string account, name;
   std::int64_t experience{};
+  bool officer{};
 };
 struct Guild {
   std::string id, name, tag, motd, leader;
@@ -413,6 +414,7 @@ enum class SocialError : std::uint8_t {
   none,
   not_in_guild,
   must_be_leader,
+  must_be_leader_or_officer,
   target_not_in_guild,
   unknown_account,
   name_required,
@@ -428,6 +430,10 @@ enum class SocialError : std::uint8_t {
   guild_invite_expired,
   leader_cannot_leave,
   guild_cannot_kick_self,
+  cannot_kick_officer_or_leader,
+  officer_limit_reached,
+  already_officer,
+  not_officer,
   invalid_guild_motd,
   block_list_full,
   blocked_player_not_found,
@@ -701,6 +707,7 @@ class Guests {
   SocialResult leave_guild(const std::string& actor);
   SocialResult kick_guild(const std::string& actor, const std::string& target);
   SocialResult transfer_guild(const std::string& actor, const std::string& target);
+  SocialResult set_guild_officer(const std::string& actor, const std::string& target, bool officer);
   SocialResult set_guild_motd(const std::string& actor, const std::string& text);
   [[nodiscard]] std::vector<std::string> blocked_accounts(const std::string& actor) const;
   SocialResult set_blocked(const std::string& actor, const std::string& target, bool blocked);

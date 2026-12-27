@@ -95,6 +95,9 @@ struct LogicalSession {
   std::shared_ptr<const GuildRoster> projected_roster;
   std::vector<std::uint32_t> projected_guild_flowers;
   core::WorldInstanceId projected_guild_world;
+  std::size_t guild_page{};
+  std::size_t projected_guild_page{};
+  bool projected_guild_officer{};
   std::vector<core::AccountId> squad_accounts, guild_accounts;
   store::SocialSettings social_settings;
   store::PlayerUiPreferences ui_preferences;
@@ -463,6 +466,32 @@ class Sessions {
   }
   std::size_t broadcast_notice(std::string_view message, std::array<std::uint8_t, 3> color);
   bool set_super_craft_chat(const std::string& identity, bool enabled);
+  struct GuildUiState {
+    bool in_guild{};
+    std::string name, tag, leader_name;
+    std::size_t total_members{};
+    std::size_t max_members{store::limits::maximum_guild_members};
+    std::size_t page{};
+    std::size_t page_count{1};
+    std::size_t page_size{wire::limits::guild_capacity};
+    std::size_t officer_count{};
+    std::size_t max_officers{store::limits::maximum_guild_officers};
+    bool is_leader{};
+    bool is_officer{};
+    std::vector<std::string> officer_names;
+    std::vector<std::string> member_names;
+  };
+  struct GuildUiMutation {
+    bool ok{};
+    int status{200};
+    std::string error;
+    GuildUiState state;
+  };
+  [[nodiscard]] GuildUiState guild_ui_state(const std::string& identity) const;
+  GuildUiState set_guild_page(const std::string& identity, std::size_t page);
+  GuildUiMutation set_guild_officer_by_name(const std::string& identity,
+                                            std::string_view target_name, bool promote);
+  GuildUiMutation execute_guild_command(const std::string& identity, std::string_view command);
   [[nodiscard]] store::PlayerUiPreferences ui_preferences(const std::string& identity) const;
   bool set_ui_preferences(const std::string& identity, std::optional<bool> auto_switch_talents,
                           std::optional<bool> hide_low_rarity_drops);
@@ -568,6 +597,7 @@ class Sessions {
   void chat_message(LogicalSession& state, std::string message, ChatChannel channel,
                     const std::string& target);
   bool handle_admin_chat_command(LogicalSession& state, std::string_view message);
+  bool handle_guild_chat_command(LogicalSession& state, std::string_view message);
   bool invite_squad(LogicalSession& state, const std::string& target);
   void join_squad(Squad& squad, LogicalSession& state);
   void accept_squad(LogicalSession& state);

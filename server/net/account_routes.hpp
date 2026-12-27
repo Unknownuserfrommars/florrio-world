@@ -22,6 +22,12 @@ namespace florr::net {
                                                               std::string_view body,
                                                               store::Guests& guests,
                                                               app::Sessions& sessions);
+[[nodiscard]] AccountResponse handle_guild_ui_request(std::string_view method,
+                                                      std::string_view authorization,
+                                                      std::string_view content_type,
+                                                      std::string_view body,
+                                                      store::Guests& guests,
+                                                      app::Sessions& sessions);
 [[nodiscard]] AccountResponse handle_preferences_request(std::string_view method,
                                                          std::string_view authorization,
                                                          std::string_view content_type,

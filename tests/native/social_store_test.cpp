@@ -306,8 +306,8 @@ void guild_lifecycle(const std::filesystem::path& path) {
             guests.set_blocked(member, third, true).committed &&
             guests.clear_blocks(member) == 1 && guests.clear_blocks(member) == 0,
             "Unblock, missing-target feedback and clear counts remain durable");
-    require(scalar(path, "PRAGMA user_version") == 48 &&
-                scalar(path, "SELECT count(*) FROM schema_migrations") == 48 &&
+    require(scalar(path, "PRAGMA user_version") == 49 &&
+                scalar(path, "SELECT count(*) FROM schema_migrations") == 49 &&
                 scalar(path, "SELECT count(*) FROM pragma_foreign_key_check") == 0,
             "Schema migration and relational invariants hold");
   }
@@ -386,14 +386,14 @@ void upgrade_eleven(const std::filesystem::path& path) {
       "DROP TABLE account_passwords; DROP TABLE account_bonus;"
       "ALTER TABLE player_settings DROP COLUMN auto_activate_bonus;"
       "DROP TABLE social_settings; DROP TABLE blocked_accounts; DROP TABLE guild_invites; "
-      "DROP TABLE guild_members; DROP TABLE guilds; "
+      "DROP TABLE IF EXISTS guild_officers; DROP TABLE guild_members; DROP TABLE guilds; "
       "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=12; PRAGMA user_version=11;");
   florr::store::Guests upgraded(path);
   require(upgraded.name(account) == "Preserved" && upgraded.inventory(account).size() == 2 &&
               upgraded.social_settings(account) == florr::store::SocialSettings{} &&
               upgraded.save_social_settings(account, {true, false, true, false, true, false}) &&
               upgraded.create_guild(account, "Preserved", "UP").committed &&
-              scalar(path, "PRAGMA user_version") == 48 &&
+              scalar(path, "PRAGMA user_version") == 49 &&
               scalar(path, "SELECT count(*) FROM schema_migrations WHERE version<=11") == 11,
           "Schema 11 migration preserves existing identity, progress and historical checksums");
 }
@@ -458,7 +458,7 @@ void upgrade_twelve(const std::filesystem::path& path, bool has_social_settings)
                 upgraded.blocked_accounts(account) == std::vector<std::string>{member},
             "Preferences migration must preserve account progress and existing social data");
     require(
-        scalar(path, "PRAGMA user_version") == 48 &&
+        scalar(path, "PRAGMA user_version") == 49 &&
             scalar(path, "SELECT count(*) FROM schema_migrations WHERE version=13") == 1 &&
             scalar(path, ("SELECT count(*) FROM schema_migrations WHERE version=12 AND checksum='" +
                           checksum + "'")
@@ -471,6 +471,76 @@ void upgrade_twelve(const std::filesystem::path& path, bool has_social_settings)
               scalar(path, "SELECT count(*) FROM schema_migrations WHERE version=13") == 1 &&
               scalar(path, "SELECT count(*) FROM pragma_foreign_key_check") == 0,
           "Migrated preferences must survive an idempotent restart");
+}
+void guild_officers_and_capacity(const std::filesystem::path& path) {
+  florr::store::Guests guests(path);
+  const auto leader = named(guests, "CapLeader");
+  require(guests.create_guild(leader, "CapacityGuild", "CG").committed, "Create guild");
+  std::vector<std::string> members;
+  for (int i = 0; i < 199; ++i) {
+    const auto m = named(guests, "CapMem" + std::to_string(i));
+    require(guests.invite_guild(leader, m).committed && guests.accept_guild(m).committed,
+            "Guild must accept up to 200 total members");
+    members.push_back(m);
+  }
+  require(guests.guild(leader)->members.size() == 200, "Guild must hold 200 members");
+  const auto overflow = named(guests, "CapOverflow");
+  require(guests.invite_guild(leader, overflow).error == florr::store::SocialError::guild_full,
+          "201st member invite must fail with guild_full");
+
+  // Promote 10 officers; 11th must fail with officer_limit_reached.
+  for (int i = 0; i < 10; ++i) {
+    require(guests.set_guild_officer(leader, members[i], true).committed,
+            "Leader must be able to promote up to 10 officers");
+  }
+  require(guests.set_guild_officer(leader, members[0], true).error ==
+              florr::store::SocialError::already_officer,
+          "Promoting an existing officer must return already_officer");
+  require(guests.set_guild_officer(leader, members[10], true).error ==
+              florr::store::SocialError::officer_limit_reached,
+          "11th officer must be rejected with officer_limit_reached");
+  require(guests.set_guild_officer(members[0], members[10], true).error ==
+              florr::store::SocialError::must_be_leader,
+          "Officers cannot promote other members");
+
+  // Officer can update MOTD, kick regular member, and invite once below 200;
+  // cannot kick leader or another officer.
+  require(guests.set_guild_motd(members[0], "By Officer").committed &&
+              guests.guild(leader)->motd == "By Officer",
+          "Officer must be able to update guild MOTD");
+  require(guests.kick_guild(members[0], leader).error ==
+              florr::store::SocialError::cannot_kick_officer_or_leader &&
+          guests.kick_guild(members[0], members[1]).error ==
+              florr::store::SocialError::cannot_kick_officer_or_leader,
+          "Officer cannot kick leader or another officer");
+  require(guests.kick_guild(members[0], members[198]).committed &&
+              guests.invite_guild(members[0], overflow).committed &&
+              guests.accept_guild(overflow).committed,
+          "Officer must be able to kick regular members and invite new ones");
+
+  // Leader can demote, kick an officer, and transfer leadership to an officer (clearing officer flag).
+  require(guests.set_guild_officer(leader, members[9], false).committed &&
+              guests.set_guild_officer(leader, members[9], false).error ==
+                  florr::store::SocialError::not_officer,
+          "Leader must be able to demote an officer");
+  require(guests.kick_guild(leader, members[8]).committed,
+          "Leader must be able to kick an officer");
+  require(guests.leave_guild(members[7]).committed,
+          "Officer must be able to leave the guild directly");
+  require(guests.transfer_guild(leader, members[0]).committed,
+          "Leader must be able to transfer leadership to an officer");
+  {
+    const auto g = guests.guild(members[0]);
+    require(g && g->leader == members[0], "New leader must own the guild");
+    std::size_t officer_count{};
+    for (const auto& entry : g->members) {
+      if (entry.account == members[0]) require(!entry.officer, "New leader must not also be officer");
+      if (entry.officer) ++officer_count;
+    }
+    require(officer_count == 6, "Remaining 6 officers must persist after demote/kick/leave/transfer");
+  }
+  require(scalar(path, "SELECT count(*) FROM pragma_foreign_key_check") == 0,
+          "Guild officer rows must satisfy all foreign key constraints");
 }
 }
 int main() {
@@ -485,6 +555,7 @@ int main() {
     invitation_expiry(temporary.path / "expiry.sqlite");
     tag_and_membership_races(temporary.path / "race.sqlite");
     upgrade_eleven(temporary.path / "upgrade.sqlite");
+    guild_officers_and_capacity(temporary.path / "officers-capacity.sqlite");
     std::cout << "Social store tests passed\n";
     return 0;
   } catch (const std::exception& error) {

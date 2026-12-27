@@ -510,6 +510,13 @@ constexpr const char* migrations[] = {
     "hide_low_rarity_drops INTEGER NOT NULL DEFAULT 0 CHECK(hide_low_rarity_drops IN(0,1)),"
     "active_talent_preset INTEGER NOT NULL DEFAULT -1 "
     "CHECK(typeof(active_talent_preset)='integer' AND active_talent_preset BETWEEN -1 AND 4));",
+
+    // Version 49: support guild officers (up to 10 per guild) alongside expanded 200-member guilds.
+    "CREATE TABLE IF NOT EXISTS guild_officers("
+    "account TEXT PRIMARY KEY REFERENCES profiles(account),"
+    "guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,"
+    "FOREIGN KEY(guild_id,account) REFERENCES guild_members(guild_id,account) ON DELETE CASCADE);"
+    "CREATE INDEX IF NOT EXISTS guild_officers_guild ON guild_officers(guild_id);",
 };
 constexpr int latest_schema = static_cast<int>(std::size(migrations));
 

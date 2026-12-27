@@ -73,8 +73,11 @@ std::string member_guild(sqlite3* db, const std::string& account) {
 struct GuildReader {
   sqlite3* db;
   Statement query{db, "SELECT id,name,tag,motd,leader FROM guilds WHERE id=?1"};
-  Statement members{db, "SELECT p.account,p.name,p.experience FROM guild_members m "
-                        "JOIN profiles p ON p.account=m.account WHERE m.guild_id=?1 "
+  Statement members{db, "SELECT p.account,p.name,p.experience,(o.account IS NOT NULL) "
+                        "FROM guild_members m "
+                        "JOIN profiles p ON p.account=m.account "
+                        "LEFT JOIN guild_officers o ON o.account=m.account AND o.guild_id=m.guild_id "
+                        "WHERE m.guild_id=?1 "
                         "ORDER BY p.name COLLATE NOCASE,p.name,p.account"};
   explicit GuildReader(sqlite3* database) : db(database) {}
 
@@ -89,8 +92,10 @@ struct GuildReader {
                  column_text(query.value, 4), {}};
     members.bind(1, id);
     while (members.step() == SQLITE_ROW) {
-      result.members.push_back({column_text(members.value, 0), column_text(members.value, 1),
-                                sqlite3_column_int64(members.value, 2)});
+      const auto account = column_text(members.value, 0);
+      const bool officer = account != result.leader && sqlite3_column_int(members.value, 3) != 0;
+      result.members.push_back({account, column_text(members.value, 1),
+                                sqlite3_column_int64(members.value, 2), officer});
     }
     check(sqlite3_reset(members.value), db);
     check(sqlite3_reset(query.value), db);
@@ -124,6 +129,21 @@ bool valid_guild_tag(const std::string& tag) {
          });
 }
 
+bool is_guild_officer(const Guild& guild, const std::string& account) {
+  for (const auto& member : guild.members) {
+    if (member.account == account) return member.officer && account != guild.leader;
+  }
+  return false;
+}
+
+std::size_t guild_officer_count(const Guild& guild) {
+  std::size_t count{};
+  for (const auto& member : guild.members) {
+    if (member.officer && member.account != guild.leader) ++count;
+  }
+  return count;
+}
+
 // Check permissions and the affected membership under the same write lock as the change.
 SocialResult as_guild_leader(sqlite3* db, const std::string& actor, auto change,
                              const std::string* required_member = nullptr) {
@@ -134,6 +154,26 @@ SocialResult as_guild_leader(sqlite3* db, const std::string& actor, auto change,
   }
   if (guild->leader != actor) {
     return {false, SocialError::must_be_leader};
+  }
+  if (required_member && member_guild(db, *required_member) != guild->id) {
+    return {false, SocialError::target_not_in_guild};
+  }
+  if (const auto error = change(*guild); error != SocialError::none) {
+    return {false, error};
+  }
+  transaction.commit();
+  return {true, {}};
+}
+
+SocialResult as_guild_manager(sqlite3* db, const std::string& actor, auto change,
+                              const std::string* required_member = nullptr) {
+  Transaction transaction(db);
+  const auto guild = read_guild(db, member_guild(db, actor));
+  if (!guild) {
+    return {false, SocialError::not_in_guild};
+  }
+  if (guild->leader != actor && !is_guild_officer(*guild, actor)) {
+    return {false, SocialError::must_be_leader_or_officer};
   }
   if (required_member && member_guild(db, *required_member) != guild->id) {
     return {false, SocialError::target_not_in_guild};
@@ -330,7 +370,7 @@ SocialResult Guests::invite_guild(const std::string& actor, const std::string& t
     return {false, SocialError::invalid_invite_lifetime};
   }
   std::lock_guard lock(mutex_);
-  return as_guild_leader(db_, actor, [&](const Guild& guild) {
+  return as_guild_manager(db_, actor, [&](const Guild& guild) {
     if (guild.members.size() >= limits::maximum_guild_members) {
       return SocialError::guild_full;
     }
@@ -406,9 +446,13 @@ SocialResult Guests::kick_guild(const std::string& actor, const std::string& tar
     return {false, SocialError::guild_cannot_kick_self};
   }
   std::lock_guard lock(mutex_);
-  const auto result = as_guild_leader(
+  const auto result = as_guild_manager(
       db_, actor,
-      [&](const Guild&) {
+      [&](const Guild& guild) {
+        if (actor != guild.leader &&
+            (target == guild.leader || is_guild_officer(guild, target))) {
+          return SocialError::cannot_kick_officer_or_leader;
+        }
         run(db_, "DELETE FROM guild_members WHERE account=?1", target);
         return SocialError::none;
       },
@@ -425,13 +469,51 @@ SocialResult Guests::transfer_guild(const std::string& actor, const std::string&
     return {false, SocialError::target_self};
   }
   std::lock_guard lock(mutex_);
-  return as_guild_leader(
+  const auto result = as_guild_leader(
       db_, actor,
       [&](const Guild& guild) {
         run(db_, "UPDATE guilds SET leader=?1 WHERE id=?2", target, guild.id);
+        run(db_, "DELETE FROM guild_officers WHERE account=?1", target);
         return SocialError::none;
       },
       &target);
+  if (result.committed) {
+    ++guild_revision_;
+  }
+  return result;
+}
+
+SocialResult Guests::set_guild_officer(const std::string& actor, const std::string& target,
+                                       bool officer) {
+  if (memory_) return {false, SocialError::not_in_guild};
+  if (actor == target) {
+    return {false, SocialError::target_self};
+  }
+  std::lock_guard lock(mutex_);
+  const auto result = as_guild_leader(
+      db_, actor,
+      [&](const Guild& guild) {
+        const bool current = is_guild_officer(guild, target);
+        if (officer) {
+          if (current) return SocialError::already_officer;
+          if (guild_officer_count(guild) >= limits::maximum_guild_officers) {
+            return SocialError::officer_limit_reached;
+          }
+          run(db_,
+              "INSERT INTO guild_officers(account,guild_id) VALUES(?1,?2) "
+              "ON CONFLICT(account) DO UPDATE SET guild_id=excluded.guild_id",
+              target, guild.id);
+        } else {
+          if (!current) return SocialError::not_officer;
+          run(db_, "DELETE FROM guild_officers WHERE account=?1", target);
+        }
+        return SocialError::none;
+      },
+      &target);
+  if (result.committed) {
+    ++guild_revision_;
+  }
+  return result;
 }
 
 SocialResult Guests::set_guild_motd(const std::string& actor, const std::string& text) {
@@ -440,7 +522,7 @@ SocialResult Guests::set_guild_motd(const std::string& actor, const std::string&
     return {false, SocialError::invalid_guild_motd};
   }
   std::lock_guard lock(mutex_);
-  return as_guild_leader(db_, actor, [&](const Guild& guild) {
+  return as_guild_manager(db_, actor, [&](const Guild& guild) {
     run(db_, "UPDATE guilds SET motd=?1 WHERE id=?2", text, guild.id);
     return SocialError::none;
   });

@@ -120,6 +120,7 @@ export async function startWorldHost({
         '/world/accounts/verify',
         '/world/accounts/reset-password',
         '/world/accounts/chat-preferences',
+        '/world/accounts/guild-ui',
         '/world/accounts/preferences',
         '/world/accounts/talent-presets',
       ].includes(route);
