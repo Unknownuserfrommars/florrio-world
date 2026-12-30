@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { startWorldHost } from './serve.mjs';
+import { accountFixture } from '../../tests/account-fixture.mjs';
 import { launchBrowser, observedPage } from './browser.mjs';
 import { readNativeUi } from './native-ui.mjs';
 import { readWorld, readWorldScene, waitWorld } from './world-observation.mjs';
@@ -151,12 +152,7 @@ try {
     }
   };
   mainHost = await startWithEnvironment({ database }, { WORLD_RIFT_PUBLIC_KEYS: publicHex });
-  const registered = await fetch(new URL('/world/accounts/register', mainHost.url), {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'RiftBrowser', password: 'test-password' }),
-  });
-  assert.equal(registered.status, 201);
-  const mainAccount = await registered.json();
+  const mainAccount = await accountFixture(database, 'RiftBrowser');
   host = await startWithEnvironment({
     rift: true, nativeBinary: path.resolve('build/world/native/world_host_dev'), worldThreads: 2,
     riftMainUrl: mainHost.url, tickMs: 50, publishMs: 50,

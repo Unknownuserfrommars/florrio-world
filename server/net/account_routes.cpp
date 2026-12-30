@@ -10,15 +10,18 @@ bool is_account_route(std::string_view target) {
   const auto path = route_path(target);
   return path == "/world/accounts/register" || path == "/world/accounts/token" ||
          path == "/world/accounts/reset-password" || path == "/world/accounts/verify" ||
-         path == "/world/accounts/policy";
+         path == "/world/accounts/policy" || path == "/world/accounts/captcha";
 }
 
 AccountResponse handle_account_request(std::string_view method, std::string_view target,
                                        std::string_view content_type, std::string_view body,
-                                       store::Guests& guests,
+                                       store::Guests& guests, RegistrationGuard& guard,
                                        const world::WorldCatalog* catalog) {
   if (!is_account_route(target)) {
     return error(404, "unknown-route");
+  }
+  if (route_path(target) == "/world/accounts/captcha") {
+    return method == "GET" ? guard.challenge() : error(405, "method-not-allowed");
   }
   if (route_path(target) == "/world/accounts/policy") {
     if (method != "GET") {
@@ -74,8 +77,17 @@ AccountResponse handle_account_request(std::string_view method, std::string_view
     if (!name) {
       return error(400, "invalid-request");
     }
-    account = registration ? guests.register_account(name->as_string(), password->as_string())
-                           : guests.account_token(name->as_string(), password->as_string());
+    if (registration) {
+      const auto* id = input.find("captchaId");
+      const auto* answer = input.find("captchaAnswer");
+      if (!id || !answer || !id->is_string() || !answer->is_string())
+        return error(400, "captcha-required");
+      if (auto failure = guard.consume(id->as_string(), answer->as_string()))
+        return *failure;
+      account = guests.register_account(name->as_string(), password->as_string());
+    } else {
+      account = guests.account_token(name->as_string(), password->as_string());
+    }
   }
   if (!account.success) {
     const bool unauthorized =

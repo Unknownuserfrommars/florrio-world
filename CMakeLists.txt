@@ -117,6 +117,7 @@ add_library(
   server/auth/rift_reward.cpp
   server/catalog/package.cpp
   server/net/account_routes.cpp
+  server/net/registration_guard.cpp
   server/net/admin_routes.cpp
   server/net/bug_routes.cpp
   server/net/rift_routes.cpp
@@ -319,6 +320,8 @@ if(BUILD_TESTING)
   target_link_libraries(world_account_test PRIVATE world_server)
   target_compile_definitions(world_account_test PRIVATE WORLD_SOURCE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME world_account COMMAND world_account_test)
+  add_executable(world_account_fixture tests/native/account_fixture.cpp)
+  target_link_libraries(world_account_fixture PRIVATE world_server)
 
   add_executable(world_bonus_test tests/native/bonus_test.cpp)
   target_link_libraries(world_bonus_test PRIVATE world_server)

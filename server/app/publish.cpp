@@ -593,6 +593,7 @@ Result Session::tick_projection(const store::PublishProfiles& profiles, bool& ne
   }
   const auto& profile = profiles.at(state_->identity);
   state_->profile_version = profile.version;
+  state_->administrator = profile.administrator;
   state_->squad_accounts = sessions_.squad_map_members(*state_);
   state_->guild_accounts = sessions_.guild_map_members(*state_, profile.guild.get());
   if (state_->publisher_connection != connection_) {

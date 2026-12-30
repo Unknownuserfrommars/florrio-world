@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { startWorldHost } from './serve.mjs';
+import { accountFixture } from '../../tests/account-fixture.mjs';
 import { launchBrowser } from './browser.mjs';
 
 const temporary = await mkdtemp(path.join(tmpdir(), 'world-admin-shop-'));
@@ -23,13 +24,7 @@ function query(sql, ...parameters) {
 
 try {
   host = await startWorldHost({ database });
-  const registration = await fetch(host.url + 'world/accounts/register', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'ShopAdmin', password: 'example-password' }),
-  });
-  assert.equal(registration.status, 201);
-  const { token } = await registration.json();
+  const { token } = await accountFixture(database, 'ShopAdmin', 'example-password');
   query('UPDATE guests SET is_admin=1 WHERE token=?', token);
   browser = await launchBrowser();
   const context = await browser.newContext({ viewport: { width: 1440, height: 980 } });

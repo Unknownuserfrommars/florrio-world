@@ -813,16 +813,11 @@ void Sessions::chat_message(LogicalSession& state, std::string message, ChatChan
   if (message.starts_with('/') && handle_guild_chat_command(state, message)) {
     return;
   }
-  const bool broadcast_prefix = message.starts_with("!all ");
-  if ((broadcast_prefix || channel == ChatChannel::global) && guests_.is_admin(state.identity)) {
-    const auto text = "[ADMIN] " + display_name(state) + ": " +
-                      (broadcast_prefix ? message.substr(5) : message);
-    const auto recipients = broadcast_notice(text, {255, 0, 0});
-    guests_.admin_record_audit(
-        state.identity, "notice",
-        "聊天通告（" + std::to_string(recipients) + " 人在线）：" +
-            (broadcast_prefix ? message.substr(5) : message),
-        "#ff0000", "系统通知", false, "");
+  if ((channel == ChatChannel::global || channel == ChatChannel::map) &&
+      !guests_.is_admin(state.identity)) {
+    social_notice(state, channel == ChatChannel::global
+                             ? "Global broadcasts require administrator permission."
+                             : "Map broadcasts require administrator permission.");
     return;
   }
   if (channel == ChatChannel::whisper && !state.social_settings.whispers) {
@@ -911,6 +906,12 @@ void Sessions::chat_message(LogicalSession& state, std::string message, ChatChan
       chat.bubble_region = chat.bubble_position ? region_handle : 0;
       queue_social(state, wire::chat_message_command(chat));
     }
+  }
+  if (channel == ChatChannel::global) {
+    guests_.admin_record_audit(
+        state.identity, "notice",
+        "全服聊天（" + std::to_string(delivered) + " 人接收）：" + message,
+        "Global", "全服频道", false, "");
   }
   ++state.chat_messages;
 }
@@ -1295,6 +1296,11 @@ LogicalSession::PendingProjection Sessions::project_social(
   if (!squads_allowed(read_world(social_world(state)))) leave_squad(state.identity);
   match_squad(state);
   LogicalSession::PendingProjection result;
+  append_admin_channels(state, result.records);
+  if (!state.administrator && state.admin_channels_handle) {
+    result.deleted.push_back(state.admin_channels_handle);
+    state.admin_channels_handle = 0;
+  }
   const auto changed = [&](std::uint32_t component, Bytes bytes) {
     auto& previous = state.social_projection[component];
     if (previous != bytes) {

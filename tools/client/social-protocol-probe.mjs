@@ -25,7 +25,8 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const original = fs.readFileSync(path.join(root, layout.source));
 assert.equal(sha(original), layout.wasmSha256);
 const exportsAdded = { ctor: 1514, world: 1568, dispatch: 2418, guild: 682, squad: 899, view: 729,
-  lookup: 2390, loadLocale: 1245, readArguments: 1538, translate: 383 };
+  lookup: 2390, loadLocale: 1245, readArguments: 1538, translate: 383,
+  chat: 1961, init: 1633 };
 const leb = value => {
   const bytes = [];
   do {
@@ -76,6 +77,8 @@ const inertAsmConstants = {
   4614215: 'performance capability', 4614309: 'frozen Date.now',
   4632807: 'storage availability', 4624956: 'storage delete', 4625006: 'storage get',
   4626668: 'userAgent', 4626717: 'referrer', 4626764: 'language', 4626812: 'audio fingerprint',
+  4632952: 'initializer host check', 4633018: 'initializer host check',
+  4633091: 'initializer host check',
 };
 async function make() {
   let e;
@@ -90,6 +93,13 @@ async function make() {
         return 0;
       }
       if (item.module === 'a' && ['a', 'c'].includes(item.name) && Object.hasOwn(inertAsmConstants, args[0])) return 0;
+      if (item.module === 'a' && item.name === 'Ja') {
+        const data = new DataView(e.Nf.buffer);
+        data.setUint32(args[0], 0, true);
+        data.setUint32(args[1], 0, true);
+        return 0;
+      }
+      if (item.module === 'a' && item.name === 'Ia') return 0;
       throw new Error('Unexpected original import ' + item.module + '.' + item.name + ' ' + JSON.stringify(args));
     };
   }
@@ -152,6 +162,47 @@ async function run(name, fn) {
   samples.push({ name, ...await fn(), passed: true });
   console.log(name + ': passed');
 }
+if (writerFixtures) await run('native-admin-map-global-gates', async () => {
+  const state = await make(), { e, world, scratch } = state;
+  e.probe_init();
+  const ui = get(state, world + 1396), nativeRoot = get(state, ui);
+  // Bind the native UI singleton; permission is changed only by server records.
+  view(state).setUint32(6241368, nativeRoot, true);
+  const submit = text => {
+    const input = Buffer.from(text);
+    new Uint8Array(e.Nf.buffer).set(input, scratch + 32);
+    view(state).setUint32(scratch, scratch + 32, true);
+    view(state).setUint32(scratch + 4, input.length, true);
+    const before = get(state, nativeRoot + 1408);
+    e.probe_chat(ui + 25376, scratch);
+    const result = [];
+    for (let index = before; index < get(state, nativeRoot + 1408); ++index) {
+      const object = get(state, get(state, nativeRoot + 1416) + index * 16 + 8);
+      result.push(Buffer.from(new Uint8Array(e.Nf.buffer).slice(
+        get(state, object + 24), get(state, object + 24) + get(state, object + 16))));
+    }
+    return result;
+  };
+  const disabled = () => {
+    assert.equal(new Uint8Array(e.Nf.buffer)[nativeRoot + 6], 0);
+    for (const channel of ['map', 'global'])
+      assert.equal(submit(`/${channel} marker-test`).length, 0);
+  };
+  disabled();
+  assert.equal(cppBytes('admin_channels').toString('hex'), '01000200cb1c0101');
+  enqueue(state, snapshot([cppBytes('admin_channels')]));
+  assert.equal(new Uint8Array(e.Nf.buffer)[nativeRoot + 6], 1);
+  for (const [channel, id] of [['map', 4], ['global', 5]]) {
+    const messages = submit(`/${channel} marker-test`);
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].toString('hex'),
+      Buffer.concat([byte(16), string('marker-test'), leb(id), string('')]).toString('hex'));
+  }
+  enqueue(state, snapshot([], 2, [32769]));
+  disabled();
+  return { component: spec.entityComponents.admin_channels, enabledChannels: [4, 5],
+    removedEntityClearsPermission: true, writerFixtures: true };
+});
 if (writerFixtures) await run('localized-chat-keys-and-arguments', async () => {
   const translations = {};
   const keys = Object.keys(writerFixtures).filter(key => key.includes('/'));

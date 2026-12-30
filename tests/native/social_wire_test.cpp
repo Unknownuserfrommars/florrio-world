@@ -50,6 +50,7 @@ void validate() {
     wire::social_guild_delta(32769, guild);
   }, "Oversized guild MOTD accepted");
   rejects([] { wire::social_squad_delta(0, {}); }, "Zero social handle accepted");
+  rejects([] { wire::admin_channels_delta(0); }, "Zero administrator handle accepted");
   rejects([] {
     wire::social_invites_delta(32769, std::string(129, 'a'), std::nullopt);
   }, "Oversized squad inviter accepted");
@@ -89,6 +90,7 @@ void fixtures() {
   emit("trader", wire::localized_notice("Chat/Trader/Idle", {2u}));
   emit("gambler", wire::localized_notice("Chat/Gambler/Idle", {9u}));
   emit("prediction", wire::localized_notice("Chat/Oracle/Prediction", {2u}));
+  emit("admin_channels", wire::admin_channels_delta(32769));
   for (std::uint32_t channel = 0; channel != 6; ++channel) {
     wire::SocialChat chat;
     chat.channel = channel;

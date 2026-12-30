@@ -6,6 +6,7 @@
 #include "wire/projection.hpp"
 #include "wire/pyramid_projection.hpp"
 #include "wire/scoreboard_projection.hpp"
+#include "wire/social.hpp"
 #include "world/level_stats.hpp"
 
 #include <algorithm>
@@ -145,6 +146,12 @@ void append_transfer_motion(LogicalSession& state, double seconds, std::vector<B
   records.push_back(wire::camera_delta(view_handle, state.entity_x, state.entity_y));
 }
 
+void append_admin_channels(LogicalSession& state, std::vector<Bytes>& records, bool force) {
+  if (!state.administrator || (state.admin_channels_handle && !force)) return;
+  if (!state.admin_channels_handle) state.admin_channels_handle = state.allocate_handle();
+  records.push_back(wire::admin_channels_delta(state.admin_channels_handle));
+}
+
 std::vector<Bytes> start_page_records(LogicalSession& state) {
   state.social_projection.erase(13);
   std::vector<Bytes> records{
@@ -158,6 +165,7 @@ std::vector<Bytes> start_page_records(LogicalSession& state) {
   };
   if (state.rift) records.push_back(wire::rift_mode_delta(region_handle, true));
   append_shop_projection(state, records, true);
+  append_admin_channels(state, records, true);
   return records;
 }
 
@@ -471,6 +479,7 @@ std::vector<Bytes> world_region_records(LogicalSession& state) {
   };
   if (state.rift) records.push_back(wire::rift_mode_delta(region_handle, true));
   append_shop_projection(state, records, true);
+  append_admin_channels(state, records, true);
   return records;
 }
 

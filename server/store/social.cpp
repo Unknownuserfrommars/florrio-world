@@ -260,7 +260,8 @@ PublishProfiles Guests::publish_profiles(std::span<const std::string> accounts,
   // Hold the WAL read lock once per batch. Release it before world projection
   // or any transfer writes, and share a single roster among guild members.
   Transaction snapshot(db_, Transaction::Mode::read);
-  Statement query(db_, "SELECT p.version,m.guild_id,g.tag,g.name FROM profiles p "
+  Statement query(db_, "SELECT p.version,m.guild_id,g.tag,g.name,a.is_admin FROM profiles p "
+                       "JOIN guests a ON a.token=p.account "
                        "LEFT JOIN guild_members m ON m.account=p.account "
                        "LEFT JOIN guild_invites i ON i.account=p.account AND "
                        "i.expires_at>CAST(strftime('%s','now') AS INTEGER) "
@@ -284,6 +285,7 @@ PublishProfiles Guests::publish_profiles(std::span<const std::string> accounts,
       }
       profile.invite_tag = column_text(query.value, 2);
       profile.invite_name = column_text(query.value, 3);
+      profile.administrator = sqlite3_column_int(query.value, 4) != 0;
     }
     check(sqlite3_reset(query.value), db_);
   }

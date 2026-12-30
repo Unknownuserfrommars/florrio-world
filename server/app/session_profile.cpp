@@ -316,6 +316,7 @@ void Sessions::bind_identity(LogicalSession& state, const std::string& identity)
     state.pending_forge.reset();
   }
   state.identity = identity;
+  state.administrator = guests_.is_admin(identity);
   state.access = guests_.account_access(identity);
   state.public_id = store::public_account_id(identity);
   guests_.claim_daily_stars(identity, unix_seconds());

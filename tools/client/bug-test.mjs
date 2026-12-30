@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { startWorldHost } from './serve.mjs';
+import { accountFixture } from '../../tests/account-fixture.mjs';
 import { launchBrowser } from './browser.mjs';
 
 const output = path.resolve(process.env.WORLD_BUGS_OUTPUT || 'reports/local/bugs');
@@ -24,13 +25,7 @@ function db(action) {
   }
 }
 async function register(username) {
-  const response = await fetch(host.url + 'world/accounts/register', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password: 'test-password' }),
-  });
-  assert.equal(response.status, 201);
-  return response.json();
+  return accountFixture(database, username);
 }
 async function pageFor(account) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });

@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { startWorldHost } from './serve.mjs';
+import { readRegistrationCaptcha } from '../../tests/registration-captcha.mjs';
 import { launchBrowser, observedPage } from './browser.mjs';
 import { readNativeUi, skipNativePasskey } from './native-ui.mjs';
 
@@ -113,7 +114,12 @@ try {
     ['注册账号', '登录', '重设密码'],
   );
   await assertLayout();
+  await page.locator('#captcha-answer:not([disabled])').waitFor();
   await page.screenshot({ path: path.join(output, 'register-desktop.png'), fullPage: true });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await assertLayout();
+  await page.screenshot({ path: path.join(output, 'register-mobile.png'), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 980 });
   await page.locator('#register-tab').press('End');
   await page.locator('#use-local-token').click();
   assert.equal(await page.locator('#login-token').inputValue(), originalToken);
@@ -142,6 +148,10 @@ try {
   await page.goto(host.url + 'register');
   await page.locator('#username').fill('bad__name');
   await page.locator('#password').fill(password);
+  await page.locator('#captcha-answer:not([disabled])').waitFor();
+  await page.locator('#captcha-answer').fill(readRegistrationCaptcha(
+    await page.locator('#captcha-image').getAttribute('src'),
+  ));
   await page.locator('#submit').click();
   await page.getByText('用户名不符合命名规则。', { exact: true }).waitFor();
   assert.equal(
@@ -149,6 +159,10 @@ try {
     1,
   );
   await page.locator('#username').fill(username);
+  await page.locator('#captcha-answer:not([disabled])').waitFor();
+  await page.locator('#captcha-answer').fill(readRegistrationCaptcha(
+    await page.locator('#captcha-image').getAttribute('src'),
+  ));
   await page.locator('#submit').click();
   await waitHome();
   let token = withDatabase(

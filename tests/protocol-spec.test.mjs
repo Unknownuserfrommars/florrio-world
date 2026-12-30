@@ -280,9 +280,14 @@ test('52618caec8c835bda88ce34c17aa6214ef3f7f84 rebuilds its own codec, fields an
     ...scoreboard.entityFields, selected_loadout: { id: 15, type: 'B' },
   });
   assert.equal(components.buildHash, spec.buildHash);
-  assert.deepEqual(spec.entityComponents, { ...Object.fromEntries(components.components
+  // The export-only social probe establishes component29's Map/Global gate;
+  // the original static inventory provisionally called this component "unique".
+  const nativeComponents = { ...Object.fromEntries(components.components
     .filter(({ name }) => name !== null).map(({ name, id }) => [name, id])),
-    ...social.entityComponents, ...npc.entityComponents, ...scoreboard.entityComponents });
+    ...social.entityComponents, ...npc.entityComponents, ...scoreboard.entityComponents };
+  nativeComponents.admin_channels = nativeComponents.unique;
+  delete nativeComponents.unique;
+  assert.deepEqual(spec.entityComponents, nativeComponents);
   assert.equal(Object.keys(spec.entityFields).length,
     51 + Object.keys(social.entityFields).length + Object.keys(pyramid.entityFields).length +
     Object.keys(npc.entityFields).length + Object.keys(shop.entityFields).length +

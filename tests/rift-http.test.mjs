@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startWorldHost } from '../tools/client/serve.mjs';
+import { accountFixture } from './account-fixture.mjs';
 
 const readCatalog = (name) => JSON.parse(readFileSync(
   new URL(`../data/catalog/${name}.json`, import.meta.url), 'utf8',
@@ -131,15 +132,7 @@ test('main-server Rift redemption is trusted, durable, idempotent and has no Ult
     });
   const redeem = (token, receipt) =>
     request('rift/redeem', { method: 'POST', token, body: { receipt } });
-  const register = async (username) => {
-    const response = await request('accounts/register', {
-      method: 'POST',
-      body: { username, password: 'test-password' },
-    });
-    const account = await response.json();
-    assert.equal(response.status, 201, JSON.stringify(account));
-    return account;
-  };
+  const register = (username) => accountFixture(database, username);
   const db = (action) => {
     const connection = new DatabaseSync(database);
     try {

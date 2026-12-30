@@ -122,6 +122,7 @@ struct Host {
   std::uint64_t queue_overflows{}, projection_failures{};
   std::size_t maximum_queued_bytes{}, maximum_queued_frames{};
   std::size_t account_requests{};
+  florr::net::RegistrationGuard registration_guard;
   std::unique_ptr<florr::store::Guests> account_store;
   asio::thread_pool account_workers{2};
   std::unique_ptr<florr::store::Guests> reward_writer;
@@ -1047,7 +1048,8 @@ void Connection::dispatch_request(std::chrono::steady_clock::time_point retry_un
         auto& host = self->host;
         result = florr::net::handle_account_request(
             method, target, type, self->request.body(),
-            host.account_store ? *host.account_store : host.guests, host.startup.content.get());
+            host.account_store ? *host.account_store : host.guests, host.registration_guard,
+            host.startup.content.get());
       } catch (const std::exception&) {
         result = {503, "{\"error\":\"account-unavailable\"}"};
       }

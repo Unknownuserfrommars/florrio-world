@@ -92,6 +92,8 @@ struct LogicalSession {
   std::vector<VisibleFlower> visible_flowers;
   std::map<std::uint32_t, std::string> guild_tag_projection;
   std::uint32_t guild_handle{}, squad_handle{};
+  std::uint32_t admin_channels_handle{};
+  bool administrator{};
   std::shared_ptr<const GuildRoster> projected_roster;
   std::vector<std::uint32_t> projected_guild_flowers;
   core::WorldInstanceId projected_guild_world;

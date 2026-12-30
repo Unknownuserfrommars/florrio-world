@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { startWorldHost } from '../tools/client/serve.mjs';
+import { accountFixture } from './account-fixture.mjs';
 
 const legacyPickups =
   'CREATE TABLE pickup_operations(id INTEGER PRIMARY KEY,account TEXT,profile_version INTEGER);' +
@@ -40,15 +41,7 @@ test('public bug reports, authenticated authorship, admin moderation and durable
     assert.equal(response.headers.get('cache-control'), 'no-store');
     return response.json();
   };
-  const register = async (username) => {
-    const response = await fetch(host.url + 'world/accounts/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password: 'test-password' }),
-    });
-    assert.equal(response.status, 201);
-    return response.json();
-  };
+  const register = (username) => accountFixture(database, username);
   try {
     host = await startWorldHost({ database });
     const player = await register('BugReporter');
@@ -239,11 +232,7 @@ test('all users reply; admin rewards are random, atomic, once-only and durable',
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  const register = async (username) => {
-    const response = await request('accounts/register', undefined, { username, password: 'test-password' });
-    assert.equal(response.status, 201);
-    return response.json();
-  };
+  const register = (username) => accountFixture(database, username);
   const list = async () => (await (await request('bugs')).json()).bugs;
   const scalar = (sql, ...args) => db((connection) => Object.values(connection.prepare(sql).get(...args))[0]);
   try {

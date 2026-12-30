@@ -372,7 +372,7 @@ bool Sessions::handle_admin_chat_command(LogicalSession& state, std::string_view
 
   if (verb == "!help") {
     reply("[ADMIN 指令帮助]");
-    reply("!all <内容> — 发送红色全服通告");
+    reply("/global <内容> / /map <内容> — 通过原生频道发送全服/地图聊天");
     reply("!spawn <怪物> <稀有度> [数量] — 在当前位置刷怪（支持 !undo）");
     reply("!give <玩家> <花瓣> <稀有度> [数量] — 给玩家发花瓣（支持 !undo）");
     reply("!giveall <all|online> <花瓣> <稀有度> [数量] — 全服/在线发花瓣（支持 !undo）");

@@ -99,6 +99,7 @@ inline constexpr std::uint8_t ready_view_flags = 4;
 
 std::uint16_t wire_angle(const world::WorldEntityView& entity);
 Bytes world_clock_record();
+void append_admin_channels(LogicalSession& state, std::vector<Bytes>& records, bool force = false);
 void append_shop_projection(LogicalSession& state, std::vector<Bytes>& records, bool force = false);
 void append_pyramid_map_command(LogicalSession& state, std::vector<Bytes>& commands,
                                 bool force = false);

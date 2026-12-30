@@ -8,6 +8,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startWorldHost } from '../tools/client/serve.mjs';
+import { accountFixture } from './account-fixture.mjs';
 
 const defaultCatalog = JSON.parse(readFileSync(
   new URL('../data/catalog/catalog.json', import.meta.url), 'utf8',
@@ -51,15 +52,7 @@ test(
         body:
           body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
       });
-    const register = async (username) => {
-      const response = await fetch(host.url + 'world/accounts/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password: 'test-password' }),
-      });
-      assert.equal(response.status, 201);
-      return response.json();
-    };
+    const register = (username) => accountFixture(database, username, 'test-password', 320);
     const profile = async (id) => {
       const response = await request('users/' + id);
       assert.equal(response.status, 200);
@@ -1101,13 +1094,7 @@ for (const tickPublishPipeline of ['on', 'off']) {
         publishMs: 50,
         tickPublishPipeline,
       });
-      const registered = await fetch(host.url + 'world/accounts/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: 'PerfAdmin', password: 'test-password' }),
-      });
-      assert.equal(registered.status, 201);
-      const { token } = await registered.json();
+      const { token } = await accountFixture(database, 'PerfAdmin');
       sql(database, 'UPDATE guests SET is_admin=1 WHERE token=?', [token]);
       const headers = { Authorization: 'Bearer ' + token };
       const performance = async () => {
@@ -1233,15 +1220,7 @@ test('admin expanded ops: server lifecycle, map cleanup, player controls and aut
   let host;
   try {
     host = await startWorldHost({ database });
-    const register = async (username) => {
-      const res = await fetch(host.url + 'world/accounts/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password: 'ops-password' }),
-      });
-      assert.equal(res.status, 201);
-      return res.json();
-    };
+    const register = (username) => accountFixture(database, username, 'ops-password');
     const admin = await register('OpsAdmin');
     const player = await register('OpsPlayer');
     sql(database, 'UPDATE guests SET is_admin=1 WHERE token=?', [admin.token]);

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { launchBrowser, observedPage } from './browser.mjs';
 import { startWorldHost } from './serve.mjs';
+import { accountFixture } from '../../tests/account-fixture.mjs';
 import { readNativeUi, skipNativePasskey, toolbarButton } from './native-ui.mjs';
 
 // Use an isolated account and empty world. Every shop pixel, click, request
@@ -22,12 +23,7 @@ const db = action => {
 
 try {
   host = await startWorldHost({ nativeBinary: path.resolve('build/world/native/world_host_dev'), database });
-  const response = await fetch(host.url + 'world/accounts/register', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'ShopBrowser', password: 'example-password' }),
-  });
-  assert.equal(response.status, 201);
-  const { token } = await response.json();
+  const { token } = await accountFixture(database, 'ShopBrowser', 'example-password');
   const rotation = Math.floor(Date.now() / 1000 / 72000);
   const offers = [[2, 4, 0], [5, 4, 1], [3, 5, 2], [6, 5, 3], [7, 5, 0],
     [8, 6, 0], [9, 6, 0], [10, 6, 0], [11, 7, 0], [12, 7, 0]];

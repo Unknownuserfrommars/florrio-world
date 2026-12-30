@@ -13,6 +13,13 @@
 
 namespace florr::wire {
 
+// f1568 component29 enables the native f1961/f3969 Map and Global gates.
+// Deleting this dedicated entity clears both gates without removing the view.
+inline std::vector<std::uint8_t> admin_channels_delta(std::uint32_t handle) {
+  const std::array components{protocol::entity_component::admin_channels};
+  return SparseEntity(handle).finish(components);
+}
+
 struct SocialChat {
   std::uint32_t channel{};  // 0 local, 1 squad, 2 guild, 3 whisper, 4 map, 5 global.
   std::string message, sender_name, sender_guild_tag;

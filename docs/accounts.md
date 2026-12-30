@@ -1,6 +1,6 @@
 # 账号注册与登录
 
-启动服务后访问 `/register`（`/register/`、`/register.html` 同样可用），页面提供「注册账号」「登录」「重设密码」三个页签。注册时提供用户名和密码，用户名直接作为游戏内的永久昵称保存。登录时使用已注册的用户名和密码。注册或登录成功后，页面将账号 Token 写入 `localStorage.cp6_player_id` 并确认写入成功，随后自动跳转游戏主页 `/`，不通过 URL 传递 Token。存储失败时保留在账号页并显示提示；注册已经成功的账号可在允许本地存储后切换到「登录」重试。
+启动服务后访问 `/register`（`/register/`、`/register.html` 同样可用），页面提供「注册账号」「登录」「重设密码」三个页签。注册时提供用户名、密码和图形验证码，用户名直接作为游戏内的永久昵称保存。登录时使用已注册的用户名和密码。注册或登录成功后，页面将账号 Token 写入 `localStorage.cp6_player_id` 并确认写入成功，随后自动跳转游戏主页 `/`，不通过 URL 传递 Token。存储失败时保留在账号页并显示提示；注册已经成功的账号可在允许本地存储后切换到「登录」重试。
 
 用户名沿用游戏的永久昵称规则：3–13 位，只允许 ASCII 英文字母、数字、`_`、`-`，至少含 3 位字母或数字，两个符号不能相邻，包括 `_-`、`-_`。用户名不区分大小写且永久唯一，与已有游客昵称共用命名空间。规则来自当前原件的[昵称提示提取物](../reference/52618cae/embedded/i18n/en_US/ui.txt)及现有 `Guests::set_name` 校验。
 
@@ -18,18 +18,98 @@
 
 ## HTTP 接口
 
-接口使用同源 JSON POST；响应不缓存。
+接口使用同源 JSON，除标注为 GET 的接口外均使用 POST；响应不缓存。
 
 `GET /world/accounts/policy` 公开返回账号策略和内容目录。bootstrap 在原客户端加载前读取 `allowGuests` 决定是否需要身份验证，Wasm 实例化时使用同一响应的 `levelCap` 和 `tpMultiplier`。
 
 | 路由 | 请求 | 成功响应 |
 | --- | --- | --- |
-| `/world/accounts/register` | `{"username":"Petal_1","password":"example-password"}` | `201`，`{"username":"Petal_1","token":"...","url":"/?token=..."}` |
-| `/world/accounts/token` | 同上，用户名不区分大小写；登录页调用此接口验证密码 | `200`，返回账号当前的 Token |
+| `GET /world/accounts/captcha` | 无请求体 | `200`，包含随机 `id`、BMP 图像 Data URL `image`、`expiresIn:300`；不返回明文答案 |
+| `/world/accounts/register` | `{"username":"Petal_1","password":"example-password","captchaId":"...","captchaAnswer":"23456"}` | `201`，`{"username":"Petal_1","token":"...","url":"/?token=..."}` |
+| `/world/accounts/token` | `{"username":"Petal_1","password":"example-password"}`，用户名不区分大小写；登录页调用此接口验证密码 | `200`，返回账号当前的 Token |
 | `/world/accounts/reset-password` | `{"token":"...","password":"new-password"}`，未取名时返回 `400 name-required`，补充 `username` 后重试 | `200`，返回永久用户名、新 Token 和新登录链接 |
 | `/world/accounts/verify` | `{"token":"..."}` | `204`，仅验证当前 Token 有效，不创建账号 |
 
 无效输入返回 `400`，用户名重复返回 `409`，用户名密码错误或未知 token 返回 `401`。请求过大返回 `413`，非 JSON 返回 `415`，并发队列已满返回 `429`，账号服务暂不可用返回 `503`。未知用户名与错误密码使用相同的通用错误，响应不包含 Token。
+
+注册缺少验证码字段时返回 `400 captcha-required`；答案错误、过期、未知或已使用的验证码返回 `400 invalid-captcha`。每个验证码只允许校验一次，答错也会消耗；后续注册失败同样需要新验证码。验证码按随机 ID 独立保存，不以 IP 共享或替换，五分钟后失效，进程重启后清空。存储最多保留 16,384 个未消费且尚未清理的验证码，容量已满时返回 `503 account-unavailable`；应用的有界账号工作队列仍保留过载保护，但不执行每 IP 注册冷却或验证码刷新限速。
+
+## Nginx 注册防刷
+
+应用仅保留验证码，Nginx 负责限制请求频率。以下配置针对注册提交的真实接口，而不是 `/register` 页面 GET；不影响登录、密码重置或游戏连接。它限制的是**注册尝试**，包括验证码错误、重名等失败请求，不是成功注册数。
+
+先将 Node 入口绑定回环地址，端口应与 `proxy_pass` 一致：
+
+```sh
+npm start -- --host 127.0.0.1 --port 8490
+```
+
+`origin` 是浏览器来源校验，不控制监听地址。回环监听能阻止外部直接绕过 Nginx，但不能阻止本机其他进程访问；Nginx 与应用需要处在同一主机网络命名空间，否则应使用私网和防火墙限制入口来源。
+
+以下两段合并到现有 Nginx 配置中。第一段放在 `http {}` 内，第二段放在处理该站点的现有 `server {}` 内；原有 TLS、静态资源及 WebSocket 配置保持不变。
+
+```nginx
+# http {}
+map $request_method $world_registration_key {
+    default "";
+    POST    $binary_remote_addr;
+}
+map $request_method $world_captcha_key {
+    default "";
+    GET     $binary_remote_addr;
+}
+limit_req_zone $world_registration_key zone=world_registration:10m rate=1r/m;
+limit_req_zone $world_captcha_key zone=world_captcha:10m rate=1r/s;
+```
+
+```nginx
+# Existing server {}
+location = /world/accounts/register {
+    client_max_body_size 4k;
+    limit_req zone=world_registration;
+    limit_req_status 429;
+    error_page 429 = @world_registration_limited;
+
+    proxy_pass http://127.0.0.1:8490;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_intercept_errors off;
+}
+
+location = /world/accounts/captcha {
+    limit_req zone=world_captcha burst=2 nodelay;
+    limit_req_status 429;
+    error_page 429 = @world_captcha_limited;
+
+    proxy_pass http://127.0.0.1:8490;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_cache off;
+    proxy_intercept_errors off;
+}
+
+location @world_registration_limited {
+    default_type application/json;
+    add_header Cache-Control "no-store" always;
+    add_header Retry-After "60" always;
+    return 429 '{"error":"too-many-requests","retryAfter":60}';
+}
+
+location @world_captcha_limited {
+    default_type application/json;
+    add_header Cache-Control "no-store" always;
+    add_header Retry-After "1" always;
+    return 429 '{"error":"too-many-requests","retryAfter":1}';
+}
+```
+
+注册限制不设置 `burst`，避免突发额度放行连续注册；同一 IP 再次提交需等待约 60 秒，失败请求也计入额度。若希望允许输错后快速重试，可改成 `rate=5r/m`，并将注册响应中的两个 `60` 改成 `12`，但这不再是每分钟一次尝试。验证码单独限速，避免刷新验证码消耗注册额度，也避免验证码生成接口被无限请求。
+
+若 Nginx 直接面对客户端，使用上述 `$binary_remote_addr` 即可，不要拿客户端可伪造的 `X-Forwarded-For` 直接作为限流键。若 Nginx 前还有 CDN/LB，须先在 Nginx `real_ip` 模块中只信任该 CDN/LB 的真实出口网段并采用其约定的客户端 IP 头，再使用 `$binary_remote_addr`。不要设置 `set_real_ip_from 0.0.0.0/0` 或 `::/0`。应用的验证码无需读取任何真实 IP 转发头。
+
+部署前执行 `nginx -t`，检查成功后再 reload。连续发送两次相同 IP 的注册 POST，应依次得到应用的正常校验响应和 Nginx 的 JSON `429`，即使第一次验证码错误也应如此；不同 IP 应有独立额度。Nginx 多实例不会自动共享此额度，共用出口的用户则会共用额度。简易图形验证码只能增加自动化成本，不能替代边缘限流。
+
+以上仅配置账号 HTTP 接口，不代表完整的 HTTPS/WebSocket 部署。当前 Node 入口仍按 `http://${Host}` 校验 WebSocket Origin，给 Nginx 添加 HTTPS 后不会自动兼容游戏 WebSocket 或 Passkey；相关来源校验需要单独处理，不能通过将 `origin` 设为 `127.0.0.1` 解决。
 
 ## 验证
 

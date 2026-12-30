@@ -402,6 +402,7 @@ struct Guild {
 };
 struct PublishProfile {
   std::uint64_t version{};
+  bool administrator{};
   std::shared_ptr<const Guild> guild;
   std::string invite_tag, invite_name;
   std::string standalone_guild_tag;
@@ -476,7 +477,7 @@ class Guests {
   void enable_nonblocking_writes();
   [[nodiscard]] std::unique_lock<std::mutex> try_write_access();
   [[nodiscard]] std::unique_lock<std::mutex> background_write_access();
-  Guest identify(const std::string& token);
+  Guest identify(const std::string& token, bool allow_create = true);
   [[nodiscard]] std::uint32_t stars(const std::string& token) const;
   // The date is computed with a fixed UTC+8 offset, independently of host TZ.
   bool claim_daily_stars(const std::string& token, double now);

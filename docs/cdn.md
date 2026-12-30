@@ -39,14 +39,14 @@ npm start -- --host 0.0.0.0 --cdn https://static.example.com/florrio/release-001
 
 ## GitHub Actions 自动发布
 
-`.github/workflows/publish-cdn.yml` 在 push 包含静态资源或导出依赖的变动时运行，
-排除 `cdn` 分支。触发路径包括网页 JS/CSS、图标、原版客户端和地图资源、
+`.github/workflows/publish-cdn.yml` 仅在 `online` 分支的 push 包含静态资源或导出依赖的变动时运行，
+`main`、`cdn` 及其他分支均不触发发布。触发路径包括网页 JS/CSS、图标、原版客户端和地图资源、
 资源清单、导出与适配脚本，以及它们读取的版本配置；修改 workflow 或 `package.json`
 也会触发。仅修改服务端实现、HTML 页面或文档时不会运行。
 
 workflow 使用 Node.js 22 执行 `npm run export:cdn`，把导出包内容发布到 `cdn` 分支根目录，
 目录结构与下文的 `release-001/` 内部一致。首次发布自动创建该分支，之后保留提交历史并
-删除已移除的资源；导出结果未变化时跳过提交。所有来源分支的发布串行执行。
+删除已移除的资源；导出结果未变化时跳过提交。`online` 分支的发布串行执行。
 使用仓库自带的 `GITHUB_TOKEN` 和 `contents: write` 权限，无需额外配置密钥。
 
 `cdn` 分支保存最新导出包，不会自动部署到外部托管或修改服务器的 `--cdn` 参数。

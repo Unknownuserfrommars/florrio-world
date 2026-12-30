@@ -216,7 +216,7 @@ static std::string login_account(sqlite3* db, const std::string& token) {
   return query.step() == SQLITE_ROW ? column_text(query.value, 0) : std::string{};
 }
 
-Guest Guests::identify(const std::string& token) {
+Guest Guests::identify(const std::string& token, bool allow_create) {
   std::lock_guard lock(mutex_);
   if (memory_) return memory_->identify(token);
   if (bounded_text(token, limits::token_bytes)) {
@@ -225,6 +225,9 @@ Guest Guests::identify(const std::string& token) {
       ensure_starter_locked(account);
       return {account, true};
     }
+  }
+  if (!allow_create) {
+    throw std::runtime_error("Guest accounts are disabled; a valid account token is required");
   }
   Guest guest{core::random_token(), false};
   Transaction transaction(db_);

@@ -101,6 +101,27 @@
             </button>
           </div>
           <p class="hint" id="password-rules">8–128 个 UTF-8 字节；英文字母、数字各占 1 字节。</p>
+          <div id="captcha-field">
+            <label for="captcha-answer">图形验证码</label>
+            <div class="captcha-row">
+              <img id="captcha-image" width="160" height="52" alt="注册验证码" hidden />
+              <button id="captcha-refresh" type="button" title="刷新验证码" aria-label="刷新验证码">↻</button>
+              <input
+                id="captcha-answer"
+                name="captcha"
+                inputmode="numeric"
+                autocomplete="off"
+                pattern="[2-9]{5}"
+                minlength="5"
+                maxlength="5"
+                required
+                disabled
+                aria-label="验证码中的 5 位数字"
+                aria-describedby="captcha-status"
+              />
+            </div>
+            <p id="captcha-status" class="hint" role="status" aria-live="polite"></p>
+          </div>
           <p id="form-error" role="alert" hidden></p>
           <button id="submit" class="primary" type="submit">注册账号</button>
         </form>

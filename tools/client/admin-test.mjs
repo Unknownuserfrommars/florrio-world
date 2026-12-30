@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { startWorldHost } from './serve.mjs';
+import { accountFixture } from '../../tests/account-fixture.mjs';
 import { launchBrowser, observedPage } from './browser.mjs';
 import { readNativeUi, skipNativePasskey } from './native-ui.mjs';
 
@@ -98,13 +99,7 @@ async function assertLayout() {
   );
 }
 async function register(username) {
-  const response = await fetch(host.url + 'world/accounts/register', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password: 'example-password' }),
-  });
-  assert.equal(response.status, 201);
-  return response.json();
+  return accountFixture(database, username, 'example-password', 320);
 }
 
 try {

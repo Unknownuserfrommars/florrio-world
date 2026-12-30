@@ -482,7 +482,7 @@
     "attachment": 27,
     "guild": 22,
     "squad": 23,
-    "unique": 29,
+    "admin_channels": 29,
     "scoreboard": 18
   },
   "entityFields": {

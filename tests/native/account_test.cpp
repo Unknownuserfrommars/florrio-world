@@ -6,8 +6,10 @@
 #include "store/guests.hpp"
 #include "legacy_pickups.hpp"
 #include "store/password.hpp"
+#include "wire/identity.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <barrier>
 #include <chrono>
 #include <exception>
@@ -615,10 +617,14 @@ void squad_settings_migration(const std::filesystem::path& path) {
 }
 void routes(const std::filesystem::path& path) {
   florr::store::Guests guests(path);
+  unsigned char entropy = 0;
+  florr::net::RegistrationGuard guard([&](std::span<unsigned char> bytes) {
+    std::ranges::fill(bytes, entropy++);
+  });
   const auto request = [&](std::string_view target, std::string_view body,
                            std::string_view method = "POST",
                            std::string_view type = "application/json") {
-    return florr::net::handle_account_request(method, target, type, body, guests);
+    return florr::net::handle_account_request(method, target, type, body, guests, guard);
   };
   require(request("/world/accounts/register", "[]").status == 400 &&
               request("/world/accounts/register", "{}").status == 400 &&
@@ -631,8 +637,10 @@ void routes(const std::filesystem::path& path) {
               request("/world/accounts/register", "{}", "GET").status == 405 &&
               request("/world/accounts/register", "{}", "POST", "text/plain").status == 415,
           "Account HTTP routes must validate method, size, media type and JSON fields");
-  const auto created =
-      request("/world/accounts/register", R"({"username":"HttpUser","password":"http-password"})");
+  const auto captcha = florr::core::parse_json(guard.challenge().body);
+  const auto created = request("/world/accounts/register",
+      R"({"username":"HttpUser","password":"http-password","captchaAnswer":"22222","captchaId":)" +
+      florr::core::quote_json(captcha.at("id").as_string()) + "}");
   require(created.status == 201, "Account registration route failed");
   const auto account = florr::core::parse_json(created.body);
   const auto token = account.at("token").as_string();
@@ -648,7 +656,7 @@ void routes(const std::filesystem::path& path) {
                   .status == 401 &&
           request("/world/accounts/register",
                   R"({"username":"httpuser","password":"another-password"})")
-                  .status == 409,
+                  .status == 400,
       "HTTP registration, credential recovery and token validation must identify one account");
   auto world = florr::test::empty_world();
   florr::app::Sessions sessions(guests, &world);
@@ -681,6 +689,124 @@ void routes(const std::filesystem::path& path) {
               guests.social_settings(token).super_craft_chat,
           "Re-enabling Super Craft broadcast preference must persist");
 }
+void registration_guard() {
+  using Guard = florr::net::RegistrationGuard;
+  auto now = Guard::Clock::time_point{} + std::chrono::hours(1);
+  unsigned char entropy = 0;
+  Guard guard([&](std::span<unsigned char> bytes) { std::ranges::fill(bytes, entropy++); });
+  const auto issue = [&] {
+    const auto response = guard.challenge(now);
+    require(response.status == 200, "Cannot issue CAPTCHA");
+    const auto data = florr::core::parse_json(response.body);
+    require(data.at("image").as_string().starts_with("data:") &&
+                data.at("expiresIn").as_number() == 300 &&
+                !data.find("answer"),
+            "CAPTCHA response must contain only a raster image, opaque ID and expiry");
+    return data.at("id").as_string();
+  };
+  const auto first = issue();
+  const auto second = issue();
+  require(first != second && !guard.consume(first, "22222", now) &&
+              !guard.consume(second, "33333", now),
+          "Independent challenges must coexist without IP quotas or refresh cooldowns");
+  require(guard.consume(first, "22222", now)->status == 400,
+          "A successful CAPTCHA must be single-use");
+  const auto third = issue();
+  const auto fourth = issue();
+  require(guard.consume(third, "00000", now)->status == 400 &&
+              guard.consume(third, "44444", now)->status == 400 &&
+              guard.consume("unknown", "55555", now)->status == 400 &&
+              !guard.consume(fourth, "55555", now),
+          "Wrong answers must consume only their own challenge and never affect another client");
+  const auto fifth = issue();
+  const auto sixth = issue();
+  require(!guard.consume(fifth, "66666", now + std::chrono::minutes(5) -
+                                             std::chrono::milliseconds(1)) &&
+              guard.consume(sixth, "77777", now + std::chrono::minutes(5))->status == 400,
+          "CAPTCHA must remain valid until, but not at, the five-minute expiry");
+
+  Guard concurrent([](std::span<unsigned char> bytes) { std::ranges::fill(bytes, 0); });
+  const auto challenge = florr::core::parse_json(concurrent.challenge(now).body);
+  const auto id = challenge.at("id").as_string();
+  std::barrier gate(2);
+  std::atomic<unsigned> accepted{};
+  const auto attempt = [&] {
+    gate.arrive_and_wait();
+    if (!concurrent.consume(id, "22222", now)) ++accepted;
+  };
+  std::thread left(attempt), right(attempt);
+  left.join();
+  right.join();
+  require(accepted == 1, "Only one concurrent request may consume a CAPTCHA");
+
+  unsigned sequence = 0;
+  Guard bounded([&](std::span<unsigned char> bytes) {
+    std::ranges::fill(bytes, 0);
+    bytes[0] = sequence & 255;
+    bytes[1] = sequence >> 8;
+    ++sequence;
+  });
+  for (unsigned i = 0; i < 16384; ++i)
+    require(bounded.challenge(now).status == 200, "Cannot fill CAPTCHA store");
+  require(bounded.challenge(now).status == 503 &&
+              bounded.challenge(now + std::chrono::minutes(5)).status == 200,
+          "CAPTCHA storage must be bounded and reclaim expired challenges");
+}
+void guest_policy_handshakes(const std::filesystem::path& path) {
+  namespace wire = florr::wire;
+  namespace transport = wire::protocol::transport;
+  florr::store::Guests guests(path);
+  const auto admin = guests.register_account("PolicyAdmin", "admin-password").token;
+  const auto registered = guests.register_account("PolicyUser", "user-password").token;
+  const auto existing_guest = guests.identify("").token;
+  const auto rotated = guests.reset_password(registered, "replacement-password").token;
+  execute(path, "UPDATE guests SET is_admin=1 WHERE token=(SELECT account FROM profiles "
+                "WHERE name='PolicyAdmin')");
+  require(!rotated.empty() && guests.admin_update_settings(admin, 0, false, 1).committed,
+          "Cannot disable guest creation");
+  auto world = florr::test::empty_world();
+  florr::app::Sessions sessions(guests, &world);
+  const auto accounts = scalar(path, "SELECT count(*) FROM guests");
+  const auto handshake = [&](const std::string& token, bool allowed) {
+    florr::app::Session session(sessions);
+    wire::Codec codec;
+    const auto hello = wire::Writer{}.u8(transport::guest_hello)
+        .cstring(wire::identity_build).cstring(token).cstring(wire::identity_build).bytes;
+    const auto result = session.receive(codec.encode_client(hello));
+    if (allowed) {
+      require(!result.close && !result.retry && session.account().valid() &&
+                  result.frames.size() == 3,
+              "Guest policy must preserve valid account restoration");
+    } else {
+      require(result.close && !result.retry && !session.account().valid() &&
+                  session.group() == 0 && result.frames.size() == 1 &&
+                  codec.decode_server(result.frames.front()) == wire::rejection_frame(),
+              "Direct native hello bypassed the disabled guest policy");
+    }
+  };
+  for (const auto& token : {std::string{}, std::string(64, 'f'), registered}) {
+    handshake(token, false);
+    bool rejected{};
+    try {
+      (void)guests.identify(token, false);
+    } catch (const std::runtime_error&) {
+      rejected = true;
+    }
+    require(rejected && scalar(path, "SELECT count(*) FROM guests") == accounts &&
+                scalar(path, "SELECT count(*) FROM profiles") == accounts,
+            "Rejected guest admission must not allocate an account or profile");
+  }
+  for (const auto& token : {admin, rotated, existing_guest}) handshake(token, true);
+  const auto registration = guests.register_account("PolicyNew", "new-password");
+  require(registration.success,
+          "Disabling guests must not disable registered account creation");
+  handshake(registration.token, true);
+  require(guests.admin_update_settings(admin, 1, true, 1).committed,
+          "Cannot reopen guest creation");
+  handshake("", true);
+  require(scalar(path, "SELECT count(*) FROM guests") == accounts + 2,
+          "Reopening guest access must allow a fresh native hello");
+}
 }  // namespace
 
 int main() {
@@ -697,6 +823,8 @@ int main() {
     initial_level_settings(temporary.path / "initial-level.sqlite");
     squad_settings_migration(temporary.path / "squad-settings.sqlite");
     routes(temporary.path / "routes.sqlite");
+    registration_guard();
+    guest_policy_handshakes(temporary.path / "guest-policy.sqlite");
     std::cout << "Account registration, passwords, token lookup and migration passed\n";
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
